@@ -829,6 +829,13 @@ html.hc .stat{border-color:#000}
 .stat .nums{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.2rem;font-size:.9rem}
 .stat .nums b{font-size:1.45rem;color:var(--petrol);display:block;line-height:1.1}
 .tw{overflow-x:auto;position:relative}
+body.fsopen{overflow:hidden}
+.card.fs{position:fixed;inset:0;z-index:2000;margin:0;border-radius:0;border:0;display:flex;flex-direction:column;overflow:auto;padding:.6rem .8rem;max-width:none}
+.card.fs>p.mut,.card.fs #cHelp{display:none}
+.card.fs .mapwrap{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.card.fs #gmap,.card.fs #cmap{flex:1 1 auto;height:auto;min-height:240px}
+.fsdetail{display:none;position:absolute;left:10px;bottom:34px;z-index:1100;max-width:min(26rem,calc(100% - 20px));background:#fff}
+.card.fs .fsdetail:not([hidden]){display:block}
 table.t{width:100%;border-collapse:collapse;font-size:.95rem}
 .t caption{text-align:left;font-weight:700;color:var(--petrol);padding-bottom:.3rem}
 .t th,.t td{padding:.4rem .45rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -907,8 +914,8 @@ html.hc .badge{background:#fff;color:#000;border-color:#000}
       <p class="mut" id="saveStatus" role="status"></p>
     </div>
     <div class="main">
-      <div class="card">
-        <h2>Mapa do grupo</h2>
+      <div class="card" id="gCard">
+        <div class="cardhead"><h2>Mapa do grupo</h2><button class="btn2" id="gFs" type="button" aria-label="Abrir o mapa em tela cheia">Tela cheia</button></div>
         <p class="mut" id="mapHelp">Escolha o item (1 a 9) e clique no mapa para marcar o lugar. Você pode arrastar um ponto para ajustar. Pelo teclado: foque o mapa, mova com as setas e aperte Enter para colocar o item escolhido na mira (círculo laranja).</p>
         <div class="picker" id="picker" role="group" aria-label="Item a marcar no mapa"></div>
         <div class="mapwrap">
@@ -965,11 +972,12 @@ html.hc .badge{background:#fff;color:#000;border-color:#000}
   <div class="statrow" id="cStats"></div>
   <div class="main">
     <div class="col">
-      <div class="card">
-        <div class="cardhead"><h2>Mapa coletivo da turma</h2><button class="btn2" id="cFit" type="button">Enquadrar todos os post-its</button></div>
+      <div class="card" id="cCard">
+        <div class="cardhead"><h2>Mapa coletivo da turma</h2><span style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn2" id="cFit" type="button">Enquadrar todos os post-its</button><button class="btn2" id="cFs" type="button" aria-label="Abrir o mapa em tela cheia">Tela cheia</button></span></div>
         <p class="mut">Os post-its de todos os grupos, com o bairro: verde = mostraria a um visitante · amarelo = só quem mora conhece · rosa = onde o turismo pode trazer problema. Clique em um post-it para ver a explicação do grupo.</p>
         <div class="mapwrap">
           <div id="cmap" role="region" aria-label="Mapa coletivo de Sorocaba com os post-its dos grupos. A tabela abaixo traz a alternativa em texto." aria-describedby="cHelp"></div>
+          <div id="cDetailFs" class="det fsdetail" role="status" hidden></div>
         </div>
         <div class="strip" id="cStrip"></div>
         <p class="mut" id="cHelp" style="margin-top:.5rem"><span id="bNoteC" hidden>Linha vermelha = limite do município. </span><span id="demoCap" hidden>Exemplo simulado. </span>Alternativa em texto: a tabela abaixo lista cada lugar, quantos grupos o marcaram em cada pergunta e se é compartilhado ou isolado.</p>
@@ -1385,9 +1393,12 @@ function stripBoxes(A){
 function showDetail(it){
   cSel=it.id;$$('.postit').forEach(b=>b.classList.toggle('sel',b.dataset.id===it.id));
   const c=it.cluster;
-  $('#cDetail').innerHTML=`<div class="det"><b style="color:var(--orange)">${esc(it.g)}${it.bairro?' · '+esc(it.bairro):''} · ${esc(it.place)}</b><br><span class="qtag q${it.q}">${esc(Q[it.q].short)}</span>
+  const html=`<div class="det"><b style="color:var(--orange)">${esc(it.g)}${it.bairro?' · '+esc(it.bairro):''} · ${esc(it.place)}</b><br><span class="qtag q${it.q}">${esc(Q[it.q].short)}</span>
   <p>${it.why?`<i>“${esc(it.why)}”</i>`:'<span class="mut">O grupo não escreveu explicação.</span>'}</p>
   <p>${c.shared?`<b>Compartilhado</b> com ${esc(othersTxt(c,it))}.`:'<b>Marcação isolada</b>: só este grupo marcou este lugar nesta pergunta.'}</p></div>`;
+  $('#cDetail').innerHTML=html;
+  const fd=$('#cDetailFs');fd.innerHTML=html+'<p style="margin:.4rem 0 0"><button class="mini" type="button" id="cDetailClose">Fechar</button></p>';fd.hidden=false;
+  $('#cDetailClose').onclick=()=>{fd.hidden=true};
 }
 function drawPostits(A){
   if(!cmap)return;cLayer.clearLayers();postitEls={};
@@ -1533,6 +1544,29 @@ $('#wipe').onclick=()=>{
   try{localStorage.removeItem(KEY);localStorage.setItem(DEMO_OFF,'1')}catch(e){}mem=null;G=null;try{sessionStorage.removeItem(SESS)}catch(e){}
   fitted=false;cSel=null;if(gLayer)gLayer.clearLayers();showEntry(true);$('#tabGrupoLabel').textContent='Mapa do grupo';updateDemoBar();say('Dados apagados.');refreshVisible();
 };
+
+/* ---------- tela cheia dos mapas ---------- */
+let fsCard=null,fsBtn=null;
+function resizeMaps(){[gmap,cmap].forEach(m=>m&&m.invalidateSize());if(cmap&&lastA)drawPostits(lastA)}
+function enterFs(card,btn){
+  if(fsCard)exitFs();
+  fsCard=card;fsBtn=btn;card.classList.add('fs');document.body.classList.add('fsopen');
+  btn.textContent='Sair da tela cheia';btn.setAttribute('aria-label','Sair da tela cheia');
+  if(card.requestFullscreen){try{const r=card.requestFullscreen();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+  setTimeout(()=>{resizeMaps();btn.focus()},150);
+  say('Mapa em tela cheia. Aperte Esc para sair.');
+}
+function exitFs(){
+  if(!fsCard)return;const c=fsCard,b=fsBtn;fsCard=null;fsBtn=null;
+  c.classList.remove('fs');document.body.classList.remove('fsopen');
+  b.textContent='Tela cheia';b.setAttribute('aria-label','Abrir o mapa em tela cheia');
+  const fd=$('#cDetailFs');if(fd)fd.hidden=true;
+  if(document.fullscreenElement){try{document.exitFullscreen()}catch(e){}}
+  setTimeout(()=>{resizeMaps();b.focus()},150);say('Saiu da tela cheia.');
+}
+[['gFs','gCard'],['cFs','cCard']].forEach(([b,c])=>{const btn=$('#'+b),card=$('#'+c);btn.onclick=()=>card.classList.contains('fs')?exitFs():enterFs(card,btn)});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&fsCard)exitFs()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fsCard)exitFs()});
 
 /* ---------- atualização ao vivo entre abas ---------- */
 function refreshVisible(){updateDemoBar();const id=TABS.find(k=>!$('#p-'+k).hidden);if(id==='coletivo')renderColetivo();if(id==='leitura')renderLeitura();if(id==='grupo'&&!G)showEntry(true)}
