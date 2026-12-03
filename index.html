@@ -1119,7 +1119,7 @@ function makeMap(el){
   let ok=false,bad=0,note=null;
   tl.on('tileload',()=>{ok=true;if(note){note.remove();note=null}});
   tl.on('tileerror',()=>{bad++;if(!ok&&bad>=4&&!note){note=h('div',{class:'msg err mapnote',role:'status'},'O mapa-base não carregou (sem internet?). Os pontos continuam sendo salvos.');el.parentNode.appendChild(note)}});
-  if('ResizeObserver' in window)new ResizeObserver(()=>m.invalidateSize()).observe(el);
+  if('ResizeObserver' in window)(()=>{let raf=0;new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>m.invalidateSize({animate:false}))}).observe(el)})();
   return m;
 }
 
@@ -1552,8 +1552,7 @@ function enterFs(card,btn){
   if(fsCard)exitFs();
   fsCard=card;fsBtn=btn;card.classList.add('fs');document.body.classList.add('fsopen');
   btn.textContent='Sair da tela cheia';btn.setAttribute('aria-label','Sair da tela cheia');
-  if(card.requestFullscreen){try{const r=card.requestFullscreen();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
-  setTimeout(()=>{resizeMaps();btn.focus()},150);
+  setTimeout(()=>{resizeMaps();btn.focus({preventScroll:true})},150);
   say('Mapa em tela cheia. Aperte Esc para sair.');
 }
 function exitFs(){
@@ -1561,12 +1560,12 @@ function exitFs(){
   c.classList.remove('fs');document.body.classList.remove('fsopen');
   b.textContent='Tela cheia';b.setAttribute('aria-label','Abrir o mapa em tela cheia');
   const fd=$('#cDetailFs');if(fd)fd.hidden=true;
+  document.querySelectorAll('.card.fs').forEach(x=>x.classList.remove('fs'));document.body.classList.remove('fsopen');
   if(document.fullscreenElement){try{document.exitFullscreen()}catch(e){}}
-  setTimeout(()=>{resizeMaps();b.focus()},150);say('Saiu da tela cheia.');
+  setTimeout(()=>{resizeMaps();b.focus({preventScroll:true})},150);say('Saiu da tela cheia.');
 }
 [['gFs','gCard'],['cFs','cCard']].forEach(([b,c])=>{const btn=$('#'+b),card=$('#'+c);btn.onclick=()=>card.classList.contains('fs')?exitFs():enterFs(card,btn)});
-document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&fsCard)exitFs()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fsCard)exitFs()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fsCard){e.preventDefault();exitFs()}});
 
 /* ---------- atualização ao vivo entre abas ---------- */
 function refreshVisible(){updateDemoBar();const id=TABS.find(k=>!$('#p-'+k).hidden);if(id==='coletivo')renderColetivo();if(id==='leitura')renderLeitura();if(id==='grupo'&&!G)showEntry(true)}
